@@ -66,6 +66,9 @@ data class PlayerUiState(
     val playbackSpeed: Float = 1f,
     val resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
     val autoplayCountdownSec: Int? = null,
+    val isPlaying: Boolean = false,
+    val playWhenReady: Boolean = true,
+    val playbackState: Int = Player.STATE_IDLE,
 ) {
     val currentEpisode: Episode?
         get() = episodes.getOrNull(episodeIndex)
@@ -75,6 +78,12 @@ data class PlayerUiState(
 
     val hasNext: Boolean
         get() = episodeIndex + 1 < episodes.size
+
+    val keepScreenOn: Boolean
+        get() = loadState is PlaybackLoadState.Loading ||
+            autoplayCountdownSec != null ||
+            isPlaying ||
+            (playWhenReady && (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY))
 }
 
 @OptIn(UnstableApi::class)
@@ -121,14 +130,29 @@ class PlayerViewModel(
                 val msg = error.cause?.message?.takeIf { it.isNotBlank() }
                     ?: error.localizedMessage
                     ?: "Помилка відтворення відео"
-                _state.update { it.copy(loadState = PlaybackLoadState.Failed(msg)) }
+                _state.update {
+                    it.copy(
+                        loadState = PlaybackLoadState.Failed(msg),
+                        isPlaying = false,
+                        playWhenReady = false,
+                    )
+                }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
                 updateTrackMetadata(tracks)
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                _state.update { it.copy(isPlaying = isPlaying) }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                _state.update { it.copy(playWhenReady = playWhenReady) }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
+                _state.update { it.copy(playbackState = playbackState) }
                 if (playbackState == Player.STATE_ENDED) {
                     onEpisodeEnded()
                 }
@@ -264,13 +288,22 @@ class PlayerViewModel(
                         loadState = PlaybackLoadState.Ready,
                         resolvedStream = stream,
                         hasSubtitles = subtitleConfigs.isNotEmpty(),
+                        playWhenReady = true,
+                        playbackState = player.playbackState,
+                        isPlaying = player.isPlaying,
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val msg = (e as? SiteException)?.message ?: "Не вдалося отримати відео"
-                _state.update { it.copy(loadState = PlaybackLoadState.Failed(msg)) }
+                _state.update {
+                    it.copy(
+                        loadState = PlaybackLoadState.Failed(msg),
+                        isPlaying = false,
+                        playWhenReady = false,
+                    )
+                }
             }
         }
     }

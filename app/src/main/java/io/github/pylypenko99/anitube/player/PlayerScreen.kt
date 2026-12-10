@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
 import android.view.View
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -68,6 +69,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -135,6 +137,18 @@ fun PlayerScreen(
     var dragBrightness by remember { mutableFloatStateOf(-1f) }
     var dragVolume by remember { mutableFloatStateOf(-1f) }
 
+    DisposableEffect(activity, state.keepScreenOn) {
+        val window = activity?.window
+        if (state.keepScreenOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     LaunchedEffect(state.loadState) {
         if (state.loadState is PlaybackLoadState.Failed) {
             isLocked = false
@@ -183,6 +197,7 @@ fun PlayerScreen(
                 }
             },
             update = { view ->
+                view.keepScreenOn = state.keepScreenOn
                 view.resizeMode = state.resizeMode
                 view.useController = !isLocked && !inPipMode
                 if (isLocked || inPipMode) {

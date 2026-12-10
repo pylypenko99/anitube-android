@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -49,6 +50,7 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         hideSystemBars()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             AniTubeTheme(forceDark = true) {
                 PlayerScreen(
@@ -84,8 +86,18 @@ class PlayerActivity : ComponentActivity() {
         if (hasFocus && !isInPictureInPictureMode) hideSystemBars()
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (appContainer.activePlayback != null && viewModel.state.value.keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         viewModel.saveProgressNow(checkNearEnd = true)
         viewModel.player.pause()
     }
