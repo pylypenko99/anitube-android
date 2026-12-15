@@ -339,4 +339,19 @@ class HostsTest {
         ).jsonObject
         assertEquals("https://pt.example/1080.mp4", PeerTubeHost.bestFile(apiObj))
     }
+
+    @Test
+    fun `moon wrapped page (AES-GCM + deflate) gives hls url`() {
+        val stream = MoonHost.parse(fixture("moon_v2.html"))
+        assertTrue(stream.url.startsWith("https://") && stream.url.contains(".m3u8"))
+    }
+
+    @Test
+    fun `mp4upload vjs10 page gives mp4 from video tag`() {
+        val stream = Mp4UploadHost.parseHtml(fixture("mp4upload_v2.html"))
+        assertEquals(
+            "https://a3.mp4upload.com:183/d/xsxr4knlz3b4quuogssbeoswcuv3wa5ozslclwffeehdbzrcsugcempei2dickqhpev7dqip/video.mp4",
+            stream.url,
+        )
+    }
 }

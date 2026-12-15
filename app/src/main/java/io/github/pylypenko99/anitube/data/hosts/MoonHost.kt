@@ -53,7 +53,9 @@ object MoonHost {
         )
     }
 
-    fun parse(html: String): Stream {
+    fun parse(page: String): Stream {
+        // З грудня 2026 сторінка плеєра ще й загорнута в AES-GCM + deflate.
+        val html = unwrap(page) ?: page
         val script = loader(html) ?: throw SiteException("змінилася сторінка плеєра")
         val fn = keyFunction(script) ?: throw SiteException("змінилася сторінка плеєра")
         val video = jsVar(script, "rawVideo", fn.name, fn.key)
@@ -64,6 +66,40 @@ object MoonHost {
             Hosts.playerjsList(raw).map { it.url }
         }.orEmpty()
         return Stream(url = url, subtitles = subtitles)
+    }
+
+    /**
+     * Зовнішня обгортка: `<script type="application/octet-stream">` із base64. З байтів вирізано
+     * 32 (`.slice(a,b)` у скрипті); XOR з `atob('<ключ>')` дає ключ AES-256-GCM. Решта — 12 байт IV
+     * і шифротекст із тегом; всередині zlib зі старою сторінкою плеєра.
+     */
+    internal fun unwrap(page: String): String? {
+        val open = page.indexOf("<script type=\"application/octet-stream\"").takeIf { it >= 0 } ?: return null
+        val bodyStart = page.indexOf('>', open).takeIf { it >= 0 }?.plus(1) ?: return null
+        val close = page.indexOf("</script>", bodyStart).takeIf { it >= 0 } ?: return null
+        val script = page.substring(close)
+        val slice = Regex("""\.slice\((\d+),(\d+)\)""").find(script) ?: return null
+        val from = slice.groupValues[1].toIntOrNull() ?: return null
+        val to = slice.groupValues[2].toIntOrNull() ?: return null
+        val maskB64 = Regex("""atob\('([^']+)'\)""").find(script, slice.range.last)?.groupValues?.get(1)
+            ?: return null
+        val bytes = decodeBase64(page.substring(bodyStart, close).filterNot { it.isWhitespace() }) ?: return null
+        val mask = decodeBase64(maskB64) ?: return null
+        if (to != from + 32 || to > bytes.size || mask.size != 32) return null
+        val key = ByteArray(32) { (mask[it].toInt() xor bytes[from + it].toInt()).toByte() }
+        val sealed = bytes.copyOfRange(0, from) + bytes.copyOfRange(to, bytes.size)
+        if (sealed.size < 12 + 16) return null
+        return runCatching {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                javax.crypto.spec.SecretKeySpec(key, "AES"),
+                javax.crypto.spec.GCMParameterSpec(128, sealed, 0, 12),
+            )
+            val plain = cipher.doFinal(sealed, 12, sealed.size - 12)
+            java.util.zip.InflaterInputStream(plain.inputStream()).use { it.readBytes() }
+                .toString(StandardCharsets.UTF_8)
+        }.getOrNull()
     }
 
     private fun loader(html: String): String? {

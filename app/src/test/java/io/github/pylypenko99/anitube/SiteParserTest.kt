@@ -78,6 +78,41 @@ class SiteParserTest {
     }
 
     @Test
+    fun `search v2 cards and pager`() {
+        val page = SiteParser.parseListing(fixture("search_v2.html"))
+        assertEquals(30, page.cards.size)
+        val card = page.cards[0]
+        assertEquals("Суперкнига (сезон 1)", card.title)
+        assertTrue(card.url.startsWith("https://anitube.in.ua/"))
+        assertTrue(card.fields.isNotEmpty())
+        assertTrue(card.description.isNotEmpty() && !card.description.startsWith("Опис"))
+        assertTrue(card.posterUrl!!.startsWith("https://anitube.in.ua/uploads/"))
+        assertEquals(300, page.found)
+        assertEquals(
+            NextPage.Url("https://anitube.in.ua/index.php?do=search&subaction=search&story=%D1%81%D0%B5%D0%B7%D0%BE%D0%BD&page=2"),
+            page.next,
+        )
+        assertEquals(10, page.lastPage)
+    }
+
+    @Test
+    fun `search v2 empty has notice`() {
+        val page = SiteParser.parseListing(fixture("search_v2_empty.html"))
+        assertEquals(0, page.cards.size)
+        assertNull(page.next)
+        assertTrue(page.notice!!.contains("нічого не знайдено"))
+    }
+
+    @Test
+    fun `anime title comes from h1 not the watch-online h2`() {
+        val details = SiteParser.parseDetails(
+            "<article class=\"story\"><h1 class=\"ft-title\"> Багряна маска <ul><li></li></ul></h1>" +
+                "<div class=\"story_c_text\"><h2>Дивитися Багряна маска онлайн</h2></div></article>",
+        )
+        assertEquals("Багряна маска", details.title)
+    }
+
+    @Test
     fun `empty search has site notice`() {
         val page = SiteParser.parseListing(fixture("search_empty.html"))
         assertEquals(0, page.cards.size)

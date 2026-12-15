@@ -23,11 +23,20 @@ object Mp4UploadHost {
                 ?.takeIf { UrlUtils.isHttp(it) }
         } else {
             null
-        } ?: throw SiteException("змінилася сторінка плеєра")
+        } ?: videoTagSrc(page) ?: throw SiteException("змінилася сторінка плеєра")
 
         return Stream(
             url = url,
             headers = mapOf("Referer" to "https://www.mp4upload.com/"),
         )
+    }
+
+    /** З грудня 2026: плеєр vjs10 і звичайний `<video src="…">`. */
+    private fun videoTagSrc(page: String): String? {
+        val tag = page.indexOf("<video").takeIf { it >= 0 } ?: return null
+        val src = page.indexOf(" src=\"", tag).takeIf { it >= 0 } ?: return null
+        val start = src + " src=\"".length
+        val end = page.indexOf('"', start).takeIf { it >= 0 } ?: return null
+        return page.substring(start, end).takeIf { UrlUtils.isHttp(it) }
     }
 }

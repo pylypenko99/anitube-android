@@ -28,12 +28,13 @@ object SiteParser {
 
     fun parseListing(html: String): ListingPage {
         val doc = Jsoup.parse(html)
-        val cards = doc.select("article.story").mapNotNull(::parseCard)
+        // `article.story` — каталог; `.news_2` — новий шаблон пошуку (грудень 2026).
+        val cards = doc.select("article.story, .news_2").mapNotNull(::parseCard)
         return ListingPage(
             cards = cards,
             next = nextPage(doc),
             lastPage = lastPage(doc),
-            found = foundCount(html),
+            found = foundCount(doc, html),
             notice = siteNotice(doc),
             genres = genres(doc),
             years = years(doc),
@@ -42,7 +43,7 @@ object SiteParser {
     }
 
     private fun parseCard(story: Element): Card? {
-        val link = story.selectFirst("h2 a[href]") ?: return null
+        val link = story.selectFirst("h2 a[href], .title2 a[href]") ?: return null
         val title = squash(link.text())
         if (title.isEmpty()) return null
         val href = link.attr("href")
@@ -53,14 +54,17 @@ object SiteParser {
             posterUrl = posterFrom(story),
             age = firstText(story, ".story_age"),
             rating = rating(firstText(story, ".lexington-box")),
-            added = firstText(story, ".story_link"),
-            fields = story.selectFirst(".story_infa")?.let(::infoFields).orEmpty(),
-            description = firstText(story, ".story_c_text").orEmpty(),
+            // Без нових серій тут стоїть кнопка «Перегляд» — це не «Додано …».
+            added = firstText(story, ".story_link")?.takeIf { it.startsWith("Додано") },
+            fields = story.selectFirst(".story_infa, .news_2_infa")?.let(::infoFields).orEmpty(),
+            description = firstText(story, ".story_c_text, .news_2_c_text")
+                ?.let { it.removePrefix("Опис:").trimStart() }
+                .orEmpty(),
         )
     }
 
     private fun posterFrom(scope: Element): String? {
-        val img = scope.selectFirst(".story_post img") ?: return null
+        val img = scope.selectFirst(".story_post img, .news_post img") ?: return null
         val raw = img.attr("data-src").ifBlank { img.attr("src") }.trim()
         if (raw.isEmpty() || raw.contains("spacer.gif") || raw.startsWith("data:", ignoreCase = true)) {
             return null
@@ -78,6 +82,8 @@ object SiteParser {
     }
 
     private fun nextPage(doc: Document): NextPage? {
+        // Новий пошук: звичайні посилання `…&page=N` з rel="next".
+        doc.selectFirst(".as-pager a[rel=next][href]")?.let { return NextPage.Url(absolute(it.attr("href"))) }
         for (a in doc.select(".navigation a")) {
             if (squash(a.text()) != "Наступна") continue
             val href = a.attr("href").trim()
@@ -100,14 +106,16 @@ object SiteParser {
 
     private fun lastPage(doc: Document): Int? {
         var max: Int? = null
-        for (e in doc.select(".navigation .navi_pages > *")) {
+        for (e in doc.select(".navigation .navi_pages > *, .as-pager > *")) {
             val n = squash(e.text()).toIntOrNull() ?: continue
             if (max == null || n > max) max = n
         }
         return max
     }
 
-    private fun foundCount(source: String): Int? {
+    private fun foundCount(doc: Document, source: String): Int? {
+        // Новий пошук: «Знайдено <b>21</b> аніме за запитом …».
+        doc.selectFirst(".as-found b")?.let { b -> squash(b.text()).toIntOrNull()?.let { return it } }
         val mark = "За Вашим запитом знайдено"
         val i = source.indexOf(mark)
         if (i < 0) return null
@@ -117,6 +125,7 @@ object SiteParser {
     }
 
     private fun siteNotice(doc: Document): String? {
+        doc.selectFirst(".as-empty")?.let { e -> squash(e.text()).ifEmpty { null }?.let { return it } }
         val info = doc.selectFirst(".info_c") ?: return null
         var message = squash(info.text())
         if (message.startsWith("Інформація")) {
@@ -173,10 +182,14 @@ object SiteParser {
 
         val story = doc.selectFirst("article.story")
         if (story != null) {
-            val h2 = story.selectFirst("h2")
-            if (h2 != null) {
-                val t = squash(h2.ownText())
-                if (t.isNotEmpty()) title = t
+            // Назва — у `h1.ft-title` (з грудня 2026), раніше — у першому `h2`;
+            // нині перший `h2` — це «Дивитися … онлайн» над описом.
+            for (tag in listOf("h1", "h2")) {
+                val t = story.selectFirst(tag)?.let { squash(it.ownText()) }.orEmpty()
+                if (t.isNotEmpty()) {
+                    title = t
+                    break
+                }
             }
             posterUrl = posterFrom(story)
             for (e in story.select(".story_c_r")) {
