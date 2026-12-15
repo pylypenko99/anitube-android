@@ -325,6 +325,58 @@ object SiteParser {
                 ),
             )
         }
+        return out.ifEmpty { parseFranchiseGrid(doc) }
+    }
+
+    private val newsIdFromUrl = Regex("""/(\d+)-[^/]*\.html""")
+
+    /**
+     * Новий блок франшизи (грудень 2026): `.afc-grid .afc`. Поточний сезон (`afc--cur`) — без
+     * посилання: для нього беремо canonical-адресу і `news_id` сторінки.
+     */
+    private fun parseFranchiseGrid(doc: Document): List<FranchiseItem> {
+        val out = mutableListOf<FranchiseItem>()
+        val seenUrls = HashSet<String>()
+        val pageNewsId = doc.selectFirst("#playlists-ajax[data-news_id], .playlists-ajax[data-news_id]")
+            ?.attr("data-news_id")?.trim()?.takeIf { it.isNotEmpty() }
+        val canonical = doc.selectFirst("link[rel=canonical][href]")?.attr("href")?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: doc.selectFirst("meta[property=og:url][content]")?.attr("content")?.trim()
+        for (card in doc.select(".afc-grid .afc")) {
+            val current = card.hasClass("afc--cur")
+            val href = card.selectFirst("a.afc-a[href]")?.attr("href")?.trim().orEmpty()
+            val url = when {
+                href.isNotEmpty() -> absolute(href)
+                current && !canonical.isNullOrEmpty() -> absolute(canonical)
+                else -> continue
+            }
+            if (!seenUrls.add(url)) continue
+            val img = card.selectFirst(".afc-poster img")
+            val title = card.selectFirst(".afc-title")?.text()?.let(::squash).orEmpty()
+                .ifEmpty { img?.attr("alt")?.let(::squash).orEmpty() }
+            if (title.isEmpty()) continue
+            val rawPoster = img?.let { it.attr("data-src").ifBlank { it.attr("src") } }?.trim().orEmpty()
+            val posterUrl = rawPoster.takeIf {
+                it.isNotEmpty() && !it.contains("spacer.gif") && !it.startsWith("data:", ignoreCase = true)
+            }?.let(::absolute)
+            // «ТБ-серіал · 2014 · 11 з 11 сер. · по 45 хв»
+            val meta = card.selectFirst(".afc-meta")?.text()?.let(::squash).orEmpty()
+                .split('·').map { it.trim() }
+            val year = meta.firstOrNull { it.matches(Regex("""\d{4}""")) }
+            val episodes = meta.firstOrNull { it.endsWith("сер.") }
+                ?.removeSuffix("сер.")?.trim()?.takeIf { it.isNotEmpty() }
+            out.add(
+                FranchiseItem(
+                    newsId = if (current) pageNewsId else newsIdFromUrl.find(url)?.groupValues?.get(1),
+                    title = title,
+                    url = url,
+                    posterUrl = posterUrl,
+                    year = year,
+                    episodes = episodes,
+                    dubSub = card.selectFirst(".afc-v")?.text()?.let(::squash)?.takeIf { it.isNotEmpty() },
+                ),
+            )
+        }
         return out
     }
 

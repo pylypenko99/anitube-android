@@ -162,6 +162,25 @@ class SiteParserTest {
     }
 
     @Test
+    fun `franchise grid v2 lists all seasons with the current one`() {
+        val details = SiteParser.parseDetails(fixture("anime_franchise_v2.html"))
+        assertEquals(6, details.franchise.size)
+        val s1 = details.franchise[0]
+        assertEquals("Психопаспорт (1 сезон)", s1.title)
+        assertEquals("https://anitube.in.ua/1873-psihopasport.html", s1.url)
+        assertEquals("1873", s1.newsId)
+        assertEquals("2012", s1.year)
+        assertEquals("DUB", s1.dubSub)
+        val s2 = details.franchise[1]
+        assertEquals("Психопаспорт (2 сезон)", s2.title)
+        assertEquals("https://anitube.in.ua/2059-psihopasport-2.html", s2.url)
+        assertEquals("2059", s2.newsId)
+        assertEquals("2014", s2.year)
+        assertEquals("11 з 11", s2.episodes)
+        assertEquals("https://anitube.in.ua/uploads/mini/short1/6/5298185c8f4880c1ba8d5025827fe5.jpg", s2.posterUrl)
+    }
+
+    @Test
     fun `multi season franchise cards are parsed in order`() {
         val html = """
             <div>
